@@ -1,12 +1,16 @@
-# Stage 1: Install dependencies
-FROM node:20-alpine AS deps
+# Install and compile once on the builder, without running pnpm under QEMU.
+FROM --platform=$BUILDPLATFORM node:20-alpine AS deps
 RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml ./
 
-# Both Alpine targets use the musl binaries pinned in pnpm-lock.yaml.
+# Include prebuilt musl dependencies for both Alpine runtime targets.
 COPY <<EOF ./pnpm-workspace.yaml
+supportedArchitectures:
+  os: [linux]
+  cpu: [x64, arm64]
+  libc: [musl]
 allowBuilds:
   sharp: false
   unrs-resolver: false
