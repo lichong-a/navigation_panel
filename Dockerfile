@@ -1,23 +1,20 @@
 # Stage 1: Install dependencies
 FROM node:20-alpine AS deps
-RUN corepack enable && corepack prepare pnpm@latest --activate
-
+RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
 WORKDIR /app
 
-# Copy package files
 COPY package.json pnpm-lock.yaml ./
 
-# Install dependencies
+# Both Alpine targets use the musl binaries pinned in pnpm-lock.yaml.
+COPY <<EOF ./pnpm-workspace.yaml
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+EOF
 RUN pnpm install --frozen-lockfile
 
-# Stage 2: Build the application
-FROM node:20-alpine AS builder
-RUN corepack enable && corepack prepare pnpm@latest --activate
-
-WORKDIR /app
-
-# Copy dependencies from deps stage
-COPY --from=deps /app/node_modules ./node_modules
+# Stage 2: Keep the frozen install and its pnpm policy together.
+FROM deps AS builder
 COPY . .
 
 # Build the application
@@ -55,7 +52,7 @@ ENV HOSTNAME="0.0.0.0"
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1
+    CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/ || exit 1
 
 # Start the application
 CMD ["node", "server.js"]

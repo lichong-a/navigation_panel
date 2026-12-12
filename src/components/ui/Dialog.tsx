@@ -1,8 +1,6 @@
 'use client'
 
-import * as React from 'react'
-import { createPortal } from 'react-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from './Button'
@@ -12,78 +10,54 @@ interface DialogProps {
   onClose: () => void
   title?: string
   description?: string
-  children: React.ReactNode
-  footer?: React.ReactNode
+  children: ReactNode
+  footer?: ReactNode
   className?: string
+  action?: ReactNode
+  dismissOnBackdrop?: boolean
+  closeDisabled?: boolean
 }
 
-export function Dialog({ open, onClose, title, description, children, footer, className }: DialogProps) {
-  // ESC 键关闭
-  React.useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    if (open) {
-      window.addEventListener('keydown', handleEsc)
-      document.body.style.overflow = 'hidden'
-    }
-    return () => {
-      window.removeEventListener('keydown', handleEsc)
-      document.body.style.overflow = ''
-    }
-  }, [open, onClose])
+export function Dialog({
+  open, onClose, title, description, children, footer, className, action,
+  dismissOnBackdrop = true, closeDisabled = false,
+}: DialogProps) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const id = useId()
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    if (!open || !dialog) return
+    // Native modality handles the focus trap, including embedded pages.
+    dialog.showModal()
+    dialog.querySelector<HTMLInputElement>('input:not([type="file"]):not([disabled])')?.focus({ preventScroll: true })
+    return () => dialog.close()
+  }, [open])
 
-  return createPortal(
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          {/* 遮罩 */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="absolute inset-0 bg-black/40 backdrop-blur-sm dark:bg-black/60"
-            onClick={onClose}
-          />
-
-          {/* 内容 */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -10 }}
-            transition={{ duration: 0.2 }}
-            className={cn(
-              'relative bg-[var(--color-surface)] rounded-xl shadow-xl border border-[var(--color-border)] max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden',
-              className
-            )}
-          >
-            {/* 头部 - 磨砂背景 */}
-            {(title || description) && (
-              <div className="sticky top-0 z-10 px-6 py-4 border-b border-[var(--color-border)] flex items-start justify-between bg-[var(--color-surface)]/80 backdrop-blur-xl">
-                <div>
-                  {title && <h2 className="text-lg font-semibold text-[var(--color-text)]">{title}</h2>}
-                  {description && <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>}
-                </div>
-                <Button variant="ghost" size="sm" onClick={onClose} className="p-1">
-                  <X size={20} />
-                </Button>
-              </div>
-            )}
-
-            {/* 内容区 - 可滚动 */}
-            <div className="flex-1 overflow-auto p-6">{children}</div>
-
-            {/* 底部 - 磨砂背景 */}
-            {footer && (
-              <div className="sticky bottom-0 z-10 px-6 py-4 border-t border-[var(--color-border)] bg-[var(--color-surface)]/80 backdrop-blur-xl">
-                {footer}
-              </div>
-            )}
-          </motion.div>
+  if (!open) return null
+  return (
+    <dialog ref={ref} className={cn('ric-dialog w-full max-w-lg', className)}
+      aria-labelledby={title ? id : undefined}
+      onCancel={event => { event.preventDefault(); if (!closeDisabled) onClose() }}
+      onPointerDown={event => {
+        // Clicking the backdrop should not take the caret out of a protected form.
+        if (!dismissOnBackdrop && event.target === event.currentTarget) event.preventDefault()
+      }}
+      onClick={event => {
+        if (dismissOnBackdrop && !closeDisabled && event.target === event.currentTarget) onClose()
+      }}>
+      <div className="dialog-pane">
+        <div className="dialog-bar">
+          <div className="min-w-0 mr-auto">
+            {title && <h2 id={id} title={title} className="text-lg font-semibold truncate">{title}</h2>}
+            {description && <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>}
+          </div>
+          {action}
+          <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={closeDisabled}
+            aria-label="关闭" className="p-2 shrink-0"><X size={20} /></Button>
         </div>
-      )}
-    </AnimatePresence>,
-    document.body
+        <div className="dialog-content">{children}</div>
+        {footer && <div className="dialog-footer">{footer}</div>}
+      </div>
+    </dialog>
   )
 }

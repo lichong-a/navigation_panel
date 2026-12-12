@@ -7,19 +7,20 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/lib/api'
 import type { SiteIcon } from '@/types'
 import { Upload, Globe, Search, Loader2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
 
 interface IconPickerProps {
   value: SiteIcon
+  loading: boolean
+  setLoading: (loading: boolean) => void
   onChange: (icon: SiteIcon) => void
 }
 
 type TabType = 'upload' | 'favicon' | 'iconify'
 
-export function IconPicker({ value, onChange }: IconPickerProps) {
+export function IconPicker({ value, onChange, loading, setLoading }: IconPickerProps) {
   const { token } = useAuthStore()
   const [activeTab, setActiveTab] = useState<TabType>('iconify')
-  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<string[]>([])
   const [hasSearched, setHasSearched] = useState(false)
@@ -59,13 +60,14 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
     const file = e.target.files?.[0]
     if (!file || !token) return
 
+    setError('')
     setLoading(true)
     try {
       const result = await api.admin.uploadIcon(token, file)
+      if (!result.url) throw new Error('Upload failed')
       onChange({ type: 'uploaded', value: result.url })
-    } catch (err) {
-      console.error('Upload error:', err)
-      alert('上传失败')
+    } catch {
+      setError('图标未能上传，请检查格式、大小和登录状态后重试。')
     } finally {
       setLoading(false)
       if (fileInputRef.current) {
@@ -78,17 +80,17 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
   const handleFetchFavicon = async () => {
     if (!faviconUrl || !token) return
 
+    setError('')
     setLoading(true)
     try {
       const result = await api.admin.getFavicon(token, faviconUrl)
       if ('url' in result) {
         onChange({ type: 'favicon', value: result.url })
       } else {
-        alert('获取 Favicon 失败: ' + result.error)
+        setError('无法获取图标，请检查地址或改用上传。')
       }
-    } catch (err) {
-      console.error('Favicon error:', err)
-      alert('获取 Favicon 失败')
+    } catch {
+      setError('无法获取图标，请检查地址或改用上传。')
     } finally {
       setLoading(false)
     }
@@ -96,15 +98,18 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
 
   // 搜索 Iconify
   const handleSearchIconify = async () => {
-    if (!searchQuery || !token) return
+    if (!token || loading) return
+    if (searchQuery.trim().length < 2) return setError('请输入至少两个字符进行搜索。')
 
+    setError('')
     setLoading(true)
-    setHasSearched(true)
+    setHasSearched(false)
     try {
       const result = await api.admin.searchIconify(token, searchQuery)
       setSearchResults(result.icons)
-    } catch (err) {
-      console.error('Search error:', err)
+      setHasSearched(true)
+    } catch {
+      setError('未能完成搜索，请重试。')
     } finally {
       setLoading(false)
     }
@@ -113,25 +118,24 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
   return (
     <div className="space-y-4">
       {/* 当前图标预览 */}
-      <div className="flex items-center gap-4 p-4 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)]">
-        <div className="w-16 h-16 flex items-center justify-center rounded-lg bg-[var(--color-background)]">
-          <Icon icon={value} size={48} />
+      <div className="icon-preview">
+        <div className="grid place-items-center size-14 shrink-0 rounded-xl bg-white text-slate-800 shadow-sm">
+          <Icon icon={value} size={38} />
         </div>
-        <div className="text-sm text-[var(--color-text-muted)]">
+        <div className="min-w-0 text-sm text-[var(--color-text-muted)]">
           <p>
-            类型：
             {value.type === 'iconify'
-              ? 'Iconify 图标'
+              ? 'Iconify'
               : value.type === 'uploaded'
                 ? '上传图标'
                 : 'Favicon'}
           </p>
-          <p className="truncate max-w-xs">{value.value}</p>
+          <p className="truncate" title={value.value}>{value.value}</p>
         </div>
       </div>
 
       {/* Tab 切换 */}
-      <div className="flex gap-2">
+      <div className="icon-modes">
         {[
           { key: 'iconify', label: 'Iconify', icon: Search },
           { key: 'upload', label: '上传', icon: Upload },
@@ -140,42 +144,44 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
           <button
             key={tab.key}
             type="button"
-            onClick={() => setActiveTab(tab.key as TabType)}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
-              activeTab === tab.key
-                ? 'bg-[var(--color-primary)] text-white'
-                : 'bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]'
-            )}
+            aria-pressed={activeTab === tab.key}
+            disabled={loading}
+            onClick={() => { setError(''); setActiveTab(tab.key as TabType) }}
           >
-            <tab.icon size={16} />
+            <tab.icon aria-hidden="true" size={15} />
             {tab.label}
           </button>
         ))}
       </div>
+
+      {error && <p className="text-sm text-[var(--color-error)]" role="alert">{error}</p>}
 
       {/* Iconify 搜索 */}
       {activeTab === 'iconify' && (
         <div className="space-y-3">
           <div className="flex gap-2">
             <Input
+              aria-label="搜索图标"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜索图标..."
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSearchIconify()
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void handleSearchIconify()
+                }
               }}
             />
-            <Button type="button" onClick={handleSearchIconify} disabled={loading}>
+            <Button type="button" aria-label="搜索" onClick={handleSearchIconify} disabled={loading}>
               {loading ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />}
             </Button>
           </div>
 
           {/* 搜索结果或预设图标 */}
-          <div className="grid grid-cols-8 gap-2 max-h-48 overflow-y-auto p-2 rounded-lg bg-[var(--color-surface)] justify-items-center">
+          <div className="icon-options">
             {hasSearched && searchResults.length === 0 ? (
-              <div className="col-span-8 text-center text-sm text-[var(--color-text-muted)] py-4">
-                未找到相关图标
+              <div className="col-span-full text-center text-sm text-[var(--color-text-muted)] py-4">
+                暂未返回图标，请换个关键词或稍后重试。
               </div>
             ) : (
               (searchResults.length > 0 ? searchResults : presetIcons).map((icon) => (
@@ -183,11 +189,8 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
                   key={icon}
                   type="button"
                   onClick={() => onChange({ type: 'iconify', value: icon })}
-                  className={cn(
-                    'p-2 rounded-lg hover:bg-[var(--color-surface-hover)] transition-colors',
-                    value.type === 'iconify' && value.value === icon && 'bg-[var(--color-primary)]/20 ring-1 ring-[var(--color-primary)]'
-                  )}
-                  title={icon}
+                  disabled={loading}
+                  title={icon} aria-label={icon} aria-pressed={value.type === 'iconify' && value.value === icon}
                 >
                   <Icon icon={{ type: 'iconify', value: icon }} size={24} />
                 </button>
@@ -224,7 +227,7 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
             )}
           </Button>
           <p className="text-xs text-[var(--color-text-muted)]">
-            支持 PNG、JPG、SVG、ICO，最大 2MB
+            支持 PNG、JPG、GIF、SVG、ICO，最大 2MB
           </p>
         </div>
       )}
@@ -234,11 +237,18 @@ export function IconPicker({ value, onChange }: IconPickerProps) {
         <div className="space-y-3">
           <div className="flex gap-2">
             <Input
+              aria-label="网站图标地址"
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  if (!loading) void handleFetchFavicon()
+                }
+              }}
               value={faviconUrl}
               onChange={(e) => setFaviconUrl(e.target.value)}
               placeholder="输入网站地址，如 https://example.com"
             />
-            <Button type="button" onClick={handleFetchFavicon} disabled={loading}>
+            <Button type="button" aria-label="获取图标" onClick={handleFetchFavicon} disabled={loading}>
               {loading ? <Loader2 size={18} className="animate-spin" /> : <Globe size={18} />}
             </Button>
           </div>

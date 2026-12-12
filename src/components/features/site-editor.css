@@ -1,0 +1,75 @@
+.site-editor form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(278px, .88fr);
+  gap: calc(2 * var(--frame));
+  position: relative;
+}
+.site-art { position: relative; }
+.site-art::before {
+  content: "";
+  position: absolute;
+  top: -22px;
+  bottom: 0;
+  left: calc(-1 * var(--frame));
+  width: 1px;
+  background: var(--rule);
+}
+.site-editor .icon-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px;
+  background: var(--soft);
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+}
+.icon-preview p:first-child { color: var(--color-text); font-weight: 600; margin-bottom: 3px; }
+.icon-modes {
+  display: flex;
+  border-bottom: 1px solid var(--rule);
+  gap: 12px;
+}
+.icon-modes button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  padding-block: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  border-bottom: 2px solid transparent;
+}
+.icon-modes button[aria-pressed="true"] { color: var(--color-text); border-color: var(--signal); }
+.icon-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
+  gap: 6px;
+  max-height: 248px;
+  overflow: auto;
+  padding: 4px;
+}
+.icon-options > div { grid-column: 1 / -1; }
+.icon-options button {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  border-radius: 9px;
+  transition: background .14s;
+}
+.icon-options button:hover { background: var(--soft); }
+.icon-options button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--signal) 10%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+.site-editor .dialog-content :is(select,input) { font-size: 15px; }
+@media (max-width: 740px) {
+  .site-editor form { grid-template-columns: 100%; gap: 22px; }
+  .site-art::before { display: none; }
+  .site-editor .dialog-content :is(select,input) { font-size: 16px; }
+}
+@media (max-width: 359px) {
+  .icon-modes svg { display: none; }
+}

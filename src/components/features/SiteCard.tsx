@@ -1,190 +1,86 @@
 'use client'
 
-import { useState, useRef } from 'react'
-import { motion } from 'framer-motion'
+import { useState, type PointerEvent } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { ArrowRight, ArrowUpRight, Edit, GripVertical, PanelsTopLeft, Trash2 } from 'lucide-react'
 import { Icon } from '@/components/icons/Icon'
 import { useSettingsStore } from '@/stores/settings'
 import { useAuthStore } from '@/stores/auth'
-import { getUrlByMode, cn } from '@/lib/utils'
+import { getUrlByMode } from '@/lib/utils'
 import { IframeModal } from '@/components/layout/IframeModal'
 import { SiteEditDialog } from './SiteEditDialog'
-import { Button } from '@/components/ui'
 import type { Site } from '@/types'
-import { Edit, Trash2 } from 'lucide-react'
 
 interface SiteCardProps {
   site: Site
-  index?: number
-  onEdit?: (site: Site) => void
-  onDelete?: (id: string) => void
+  onDelete?: (site: Site) => void
 }
 
-export function SiteCard({ site, index = 0, onEdit, onDelete }: SiteCardProps) {
-  const { networkMode } = useSettingsStore()
-  const { isLoggedIn } = useAuthStore()
+// Only tilt the icon. The link and type stay still, including at the tile edges.
+function tiltIcon(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const tile = event.currentTarget
+  const bounds = tile.getBoundingClientRect()
+  tile.style.setProperty('--tilt-x', (12 - (event.clientY - bounds.top)/bounds.height*24) + 'deg')
+  tile.style.setProperty('--tilt-y', ((event.clientX - bounds.left)/bounds.width*28 - 14) + 'deg')
+}
+
+export function SiteCard({ site, onDelete }: SiteCardProps) {
+  const networkMode = useSettingsStore(state => state.networkMode)
+  const isLoggedIn = useAuthStore(state => state.isLoggedIn)
   const [showIframe, setShowIframe] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
-  const cardRef = useRef<HTMLDivElement>(null)
-
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: site.id,
-    disabled: !isLoggedIn,
+    disabled: isLoggedIn ? undefined : true,
   })
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  }
-
   const url = getUrlByMode(site, networkMode)
+  const newTab = site.openMode === 'blank'
+  const LinkIcon = newTab ? ArrowUpRight : ArrowRight
+  const label = [site.title, site.description].filter(Boolean).join(' · ')
 
-  const handleClick = (e: React.MouseEvent) => {
-    // 如果是管理员模式，不执行跳转
-    if (isLoggedIn) return
-
-    e.preventDefault()
-
-    if (site.openMode === 'modal') {
-      setShowIframe(true)
-    } else if (site.openMode === 'blank') {
-      window.open(url, '_blank')
-    } else {
-      window.location.href = url
-    }
-  }
-
-  // 3D 倾斜效果
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!cardRef.current || isLoggedIn) return
-
-    const rect = cardRef.current.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
-    const centerX = rect.width / 2
-    const centerY = rect.height / 2
-
-    const rotateX = (y - centerY) / 10
-    const rotateY = (centerX - x) / 10
-
-    cardRef.current.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale(1.02)`
-  }
-
-  const handleMouseLeave = () => {
-    if (!cardRef.current) return
-    cardRef.current.style.transform = 'perspective(1000px) rotateX(0deg) rotateY(0deg) scale(1)'
-  }
-
-  if (!site.enabled) {
-    return null
-  }
+  const contents = (
+    <>
+      <span className="site-icon"><Icon icon={site.icon} size={32} /></span>
+      <span className="site-copy">
+        <strong>{site.title}</strong>
+        {site.description && <span>{site.description}</span>}
+      </span>
+    </>
+  )
 
   return (
-    <>
-      <motion.div
-        ref={setNodeRef}
-        style={style}
-        initial={{ opacity: 0, y: 20, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ 
-          duration: 0.4, 
-          delay: index * 0.05,
-          ease: [0, 0, 0.2, 1]
-        }}
-        whileHover={{ scale: isLoggedIn ? 1.02 : 1.05 }}
-        whileTap={{ scale: 0.98 }}
-        className={cn(
-          'group relative',
-          isDragging && 'opacity-30'
-        )}
-        {...attributes}
-        {...listeners}
-      >
-        <div
-          ref={cardRef}
-          onClick={handleClick}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          className={cn(
-            'card-3d-inner relative p-4 rounded-xl bg-[var(--color-surface)]/75 border border-[var(--color-border)]',
-            'transition-all duration-300 cursor-pointer',
-            !isLoggedIn && 'hover:border-[var(--color-primary)] hover:shadow-[0_0_20px_rgba(99,102,241,0.4)]',
-            isLoggedIn && 'cursor-grab active:cursor-grabbing'
-          )}
-          style={{ transformStyle: 'preserve-3d' }}
-        >
-          {/* 图标 */}
-          <div className="w-12 h-12 mx-auto mb-3 flex items-center justify-center">
-            <Icon icon={site.icon} size={40} />
+    <div ref={setNodeRef} className="site" data-dragging={isDragging}
+      style={{ transform: CSS.Transform.toString(transform), transition }}>
+      {isLoggedIn ? (
+        <div className="site-tile site-admin" title={label}>
+          <div className="site-face cursor-grab" {...listeners}>{contents}</div>
+          <div className="edit-actions">
+            <button {...attributes} {...listeners} className="drag-grip" aria-label={`拖动排序 ${site.title}`}>
+              <GripVertical />
+            </button>
+            <button onClick={() => setShowEdit(true)} aria-label={`编辑网站 ${site.title}`} title="编辑网站">
+              <Edit />
+            </button>
+            <button className="remove" onClick={() => onDelete?.(site)} aria-label={`删除网站 ${site.title}`} title="删除网站">
+              <Trash2 />
+            </button>
           </div>
-
-          {/* 标题 */}
-          <h3 className="text-center text-sm font-medium text-[var(--color-text)] truncate">
-            {site.title}
-          </h3>
-
-          {/* 描述 (悬停显示) */}
-          {site.description && (
-            <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 px-3 py-1.5 bg-gray-900 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
-              {site.description}
-              <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900" />
-            </div>
-          )}
-
-          {/* 管理按钮 */}
-          {isLoggedIn && (
-            <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="p-1"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setShowEdit(true)
-                }}
-              >
-                <Edit size={14} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="p-1 text-[var(--color-error)] hover:text-[var(--color-error)]"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onDelete?.(site.id)
-                }}
-              >
-                <Trash2 size={14} />
-              </Button>
-            </div>
-          )}
         </div>
-      </motion.div>
-
-      <IframeModal
-        open={showIframe}
-        onClose={() => setShowIframe(false)}
-        url={url}
-        title={site.title}
-      />
-
-      <SiteEditDialog
-        open={showEdit}
-        onClose={() => setShowEdit(false)}
-        site={site}
-        onSave={(updated) => {
-          onEdit?.(updated)
-          setShowEdit(false)
-        }}
-      />
-    </>
+      ) : site.openMode === 'modal' ? (
+        <button className="site-tile site-face" onPointerMove={tiltIcon} onClick={() => setShowIframe(true)}
+          title={label} aria-haspopup="dialog">
+          {contents}<PanelsTopLeft className="launch" aria-label="在弹窗中打开" />
+        </button>
+      ) : (
+        <a className="site-tile site-face" onPointerMove={tiltIcon} href={url} title={label}
+          target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined}>
+          {contents}<LinkIcon className="launch" aria-label={newTab ? '新窗口打开' : '当前页面打开'} />
+        </a>
+      )}
+      {showIframe && <IframeModal open onClose={() => setShowIframe(false)} url={url} title={site.title} />}
+      {showEdit && <SiteEditDialog open onClose={() => setShowEdit(false)} site={site} />}
+    </div>
   )
 }

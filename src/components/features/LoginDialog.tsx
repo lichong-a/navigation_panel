@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Dialog, Input, Button } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 interface LoginDialogProps {
   open: boolean
@@ -19,6 +19,7 @@ export function LoginDialog({ open, onClose }: LoginDialogProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading) return
     setError('')
     setLoading(true)
 
@@ -29,16 +30,25 @@ export function LoginDialog({ open, onClose }: LoginDialogProps) {
       setPassword('')
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败')
+      setError(err instanceof ApiError && err.status === 401 ? '用户名或密码不正确，请重试。' : '登录未完成，请稍后重试。')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="管理员登录">
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <Dialog open={open} onClose={onClose} title="管理员登录" className="max-w-md"
+      footer={
+        <div className="flex justify-end gap-3">
+          <Button type="button" variant="secondary" onClick={onClose}>取消</Button>
+          <Button type="submit" form="login-form" disabled={loading}>
+            {loading ? '登录中…' : '登录'}
+          </Button>
+        </div>
+      }>
+      <form id="login-form" onSubmit={handleSubmit} className="space-y-4">
         <Input
+          autoComplete="username"
           label="用户名"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
@@ -46,6 +56,7 @@ export function LoginDialog({ open, onClose }: LoginDialogProps) {
           required
         />
         <Input
+          autoComplete="current-password"
           label="密码"
           type="password"
           value={password}
@@ -54,16 +65,8 @@ export function LoginDialog({ open, onClose }: LoginDialogProps) {
           required
         />
         {error && (
-          <p className="text-sm text-[var(--color-error)]">{error}</p>
+          <p role="alert" className="text-sm text-[var(--color-error)]">{error}</p>
         )}
-        <div className="flex justify-end gap-3 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            取消
-          </Button>
-          <Button type="submit" disabled={loading}>
-            {loading ? '登录中...' : '登录'}
-          </Button>
-        </div>
       </form>
     </Dialog>
   )

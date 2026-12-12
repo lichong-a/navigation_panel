@@ -2,58 +2,70 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { RefreshCw } from 'lucide-react'
 import { Header } from '@/components/layout/Header'
 import { ThreeBackground } from '@/components/three/ThreeBackground'
 import { GroupList } from '@/components/features/GroupList'
 import { useSitesStore } from '@/stores/sites'
+import { useAuthStore } from '@/stores/auth'
 import { api } from '@/lib/api'
+import { Button } from '@/components/ui'
 
 export default function HomePage() {
   const router = useRouter()
-  const { setData, setLoading, isLoading } = useSitesStore()
-  const [checkingInit, setCheckingInit] = useState(true)
+  const { setData, setLoading, isLoading, groups, sites } = useSitesStore()
+  const editing = useAuthStore(state => state.isLoggedIn)
+  const [checking, setChecking] = useState(true)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    // 检查是否已初始化
-    api.getSetupStatus()
-      .then((status) => {
+    let current = true
+    async function load() {
+      setLoading(true)
+      setError('')
+      try {
+        const status = await api.getSetupStatus()
+        if (!current) return
         if (!status.initialized) {
           router.replace('/setup')
           return
         }
-        setCheckingInit(false)
-        // 加载数据
-        setLoading(true)
-        return api.getSites()
-      })
-      .then((data) => {
-        if (data) {
-          setData(data as any)
-        }
-      })
-      .catch(console.error)
-  }, [router, setData, setLoading])
+        setChecking(false)
+        const data = await api.getSites()
+        if (current) setData(data)
+      } catch {
+        if (current) setError('导航加载失败，请重试。')
+      }
+    }
+    void load()
+    return () => { current = false }
+  }, [router, setData, setLoading, attempt])
 
-  if (checkingInit || isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-gradient-to-br from-[var(--color-primary)] to-purple-600 animate-pulse" />
-          <p className="text-[var(--color-text-muted)]">加载中...</p>
-        </div>
-      </div>
-    )
-  }
-
+  const loading = checking || isLoading
+  const visible = sites.filter(site => site.enabled)
+  // Keep long lists in rows so one large collection cannot push all others below it.
+  const fitsSides = groups.length >= 2 && groups.slice(0, 2).every(group =>
+    visible.filter(site => site.groupId === group.id).length <= 8)
+  const paired = !editing && !error && (loading || fitsSides)
   return (
-    <>
-      <ThreeBackground />
-      <div className="min-h-screen relative pt-16">
-        <Header />
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="panel">
+      <Header ready={!loading} groups={groups.length} sites={visible.length} />
+      <main className="page-width panel-content" data-paired={paired} data-editing={editing}>
+        <ThreeBackground />
+        {error ? (
+          <div role="alert" className="panel-status">
+            <p>{error}</p>
+            <Button onClick={() => setAttempt(value => value + 1)}><RefreshCw size={16} />重新加载</Button>
+          </div>
+        ) : loading ? (
+          <div className="group-list" role="status" aria-label="正在加载导航">
+            {[1,2].map(id => <div key={id} className="site-group skeleton" />)}
+          </div>
+        ) : (
           <GroupList />
-        </main>
-      </div>
-    </>
+        )}
+      </main>
+    </div>
   )
 }

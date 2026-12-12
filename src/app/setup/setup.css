@@ -1,0 +1,27 @@
+.setup .page-width {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 48%;
+  grid-template-rows: var(--mast-height) auto;
+  align-items: center;
+}
+.setup .brand { grid-column: 1 / -1; }
+.setup section { grid-area: 2 / 1; width: min(100%, 475px); justify-self: center; padding-bottom: var(--mast-height); }
+.setup .instrument { grid-area: 2 / 2; padding-bottom: var(--mast-height); }
+.setup .model-plate { width: min(100%, 64svh); }
+.setup h1 { font-size: clamp(30px, 3.2vw, 48px); font-weight: 650; letter-spacing: -.03em; }
+.setup section > p { margin: 8px 0 36px; color: var(--color-text-muted); }
+.setup-box { border-top: 2px solid var(--color-text); padding-block: 24px; }
+.setup h2 { font-size: 19px; font-weight: 600; }
+.setup-progress { display: flex; gap: 6px; }
+.setup-progress span { background: var(--rule); height: 3px; flex: 1; }
+.setup-progress span[data-active="true"] { background: var(--signal); }
+@media (max-width: 800px) {
+  .setup .page-width { display: flex; align-items: center; flex-direction: column; }
+  .setup .brand { align-self: flex-start; height: var(--mast-height); }
+  .setup .instrument { padding-bottom: 12px; }
+  .setup .model-plate { width: min(48vw, 24svh); }
+  .setup h1 { font-size: 28px; }
+  .setup section > p { margin: 4px 0 22px; font-size: 15px; }
+  .setup h2 { font-size: 18px; }
+}

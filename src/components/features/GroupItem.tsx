@@ -1,181 +1,99 @@
 'use client'
 
 import { useState } from 'react'
-import { motion } from 'framer-motion'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { Edit, Trash2, Plus, GripVertical } from 'lucide-react'
 import { SiteGrid } from './SiteGrid'
+import { SiteEditDialog } from './SiteEditDialog'
 import { GroupEditDialog } from './GroupEditDialog'
-import { Button } from '@/components/ui'
+import { ConfirmDialog } from './ConfirmDialog'
 import { useAuthStore } from '@/stores/auth'
 import { useSitesStore } from '@/stores/sites'
 import { api } from '@/lib/api'
 import type { Group, Site } from '@/types'
-import { Edit, Trash2, Plus, GripVertical } from 'lucide-react'
-import { cn } from '@/lib/utils'
 
-interface GroupItemProps {
-  group: Group
-  sites: Site[]
-  index?: number
-}
-
-export function GroupItem({ group, sites, index = 0 }: GroupItemProps) {
+export function GroupItem({ group, sites }: { group: Group; sites: Site[] }) {
   const { isLoggedIn, token } = useAuthStore()
-  const { updateGroup, removeGroup, reorderSites, updateSite, removeSite } = useSitesStore()
+  const { updateGroup, removeGroup, reorderSites, removeSite } = useSitesStore()
   const [showEdit, setShowEdit] = useState(false)
   const [showAddSite, setShowAddSite] = useState(false)
-
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging: isGroupDragging,
-  } = useSortable({
+  const [removal, setRemoval] = useState<Site | 'group' | null>(null)
+  const [error, setError] = useState('')
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: group.id,
-    disabled: !isLoggedIn,
+    disabled: isLoggedIn ? undefined : true,
   })
+  const groupSites = sites.filter(site => site.groupId === group.id && site.enabled)
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  }
-
-  const handleEditGroup = async (name: string) => {
-    if (!token) return
+  async function editGroup(name: string) {
+    if (!token) throw new Error('Sign-in required')
     await api.admin.updateGroup(token, group.id, name)
     updateGroup(group.id, { name })
-    setShowEdit(false)
   }
 
-  const handleDeleteGroup = async () => {
+  async function deleteItem() {
+    if (!token || !removal) throw new Error('No active deletion')
+    setError('')
+    if (removal === 'group') {
+      await api.admin.deleteGroup(token, group.id)
+      removeGroup(group.id)
+    } else {
+      await api.admin.deleteSite(token, removal.id)
+      removeSite(removal.id)
+      setRemoval(null)
+    }
+  }
+
+  async function sortSites(orders: { id: string; order: number }[]) {
     if (!token) return
-    if (!confirm(`确定删除分组「${group.name}」及其下所有网站？`)) return
-    await api.admin.deleteGroup(token, group.id)
-    removeGroup(group.id)
+    setError('')
+    try {
+      await api.admin.reorderSites(token, orders)
+      reorderSites(orders)
+    } catch {
+      setError('网站顺序未能保存，请重试。')
+    }
   }
-
-  const handleReorderSites = async (orders: { id: string; order: number }[]) => {
-    if (!token) return
-    await api.admin.reorderSites(token, orders)
-    reorderSites(orders)
-  }
-
-  const handleEditSite = (site: Site) => {
-    updateSite(site.id, site)
-  }
-
-  const handleDeleteSite = async (id: string) => {
-    if (!token) return
-    if (!confirm('确定删除此网站？')) return
-    await api.admin.deleteSite(token, id)
-    removeSite(id)
-  }
-
-  const groupSites = sites.filter((s) => s.groupId === group.id)
 
   return (
-    <>
-      <motion.div
-        ref={setNodeRef}
-        style={style}
-        initial={{ opacity: 0, y: 30, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ 
-          duration: 0.5, 
-          delay: index * 0.1,
-          ease: [0, 0, 0.2, 1]
-        }}
-        className={cn(
-          'mb-8 p-6 rounded-2xl bg-[var(--color-surface)]/40 border border-[var(--color-border)] backdrop-blur-[4px]',
-          isGroupDragging && 'opacity-30'
-        )}
-        {...attributes}
-      >
-        {/* 分组标题 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-6">
-          <div className="flex items-center gap-2 sm:gap-3">
-            {isLoggedIn && (
-              <div 
-                {...listeners}
-                className="cursor-grab active:cursor-grabbing text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
-              >
-                <GripVertical size={18} className="sm:w-5 sm:h-5" />
-              </div>
-            )}
-            <h2 className="text-lg sm:text-xl font-semibold text-[var(--color-text)]">{group.name}</h2>
-            <span className="text-sm text-[var(--color-text-muted)]">({groupSites.length})</span>
+    <section ref={setNodeRef} className="site-group" data-dragging={isDragging}
+      style={{ transform: CSS.Transform.toString(transform), transition }} aria-label={group.name}>
+      <div className="group-head">
+        {isLoggedIn ? (
+          <button {...attributes} {...listeners} className="drag-grip" aria-label={`拖动分组 ${group.name}`}>
+            <GripVertical size={20} />
+          </button>
+        ) : <span className="index" aria-hidden="true" />}
+        <h2>{group.name}</h2>
+        <span className="group-count">{groupSites.length}</span>
+        {isLoggedIn && (
+          <div className="edit-actions">
+            <button onClick={() => setShowAddSite(true)} title="添加网站" aria-label="添加网站">
+              <Plus /><span>添加网站</span>
+            </button>
+            <button onClick={() => setShowEdit(true)} title="编辑分组" aria-label="编辑分组"><Edit /></button>
+            <button className="remove" onClick={() => setRemoval('group')} title="删除分组" aria-label="删除分组"><Trash2 /></button>
           </div>
-
-          {/* 管理按钮 */}
-          {isLoggedIn && (
-            <div className="flex items-center gap-1 sm:gap-2 ml-auto">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowAddSite(true)}
-                className="gap-1.5 p-1.5 sm:p-2"
-                title="添加网站"
-              >
-                <Plus size={16} />
-                <span className="hidden sm:inline">添加网站</span>
-              </Button>
-              <Button 
-                variant="ghost" 
-                size="sm" 
-                onClick={() => setShowEdit(true)} 
-                className="p-1.5 sm:p-2"
-                title="编辑分组"
-              >
-                <Edit size={16} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleDeleteGroup}
-                className="p-1.5 sm:p-2 text-[var(--color-error)] hover:text-[var(--color-error)]"
-                title="删除分组"
-              >
-                <Trash2 size={16} />
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {/* 网站网格 */}
-        {groupSites.length > 0 ? (
-          <SiteGrid
-            sites={groupSites}
-            onReorder={handleReorderSites}
-            onEditSite={handleEditSite}
-            onDeleteSite={handleDeleteSite}
-          />
-        ) : (
-          <p className="text-center text-[var(--color-text-muted)] py-8">
-            {isLoggedIn ? '点击上方按钮添加网站' : '暂无网站'}
-          </p>
         )}
-      </motion.div>
-
-      {/* 编辑分组弹窗 - 移到容器外 */}
-      <GroupEditDialog
-        open={showEdit}
-        onClose={() => setShowEdit(false)}
-        group={group}
-        onSave={handleEditGroup}
-      />
-
-      {/* 添加网站弹窗 - 移到容器外 */}
-      <GroupEditDialog
-        open={showAddSite}
-        onClose={() => setShowAddSite(false)}
-        group={group}
-        onSave={handleEditGroup}
-        isAddingSite
-        groupId={group.id}
-      />
-    </>
+      </div>
+      {error && <p role="alert" className="mb-3 text-[var(--color-error)]">{error}</p>}
+      {groupSites.length > 0 ? (
+        <SiteGrid sites={groupSites} onReorder={sortSites}
+          onDeleteSite={setRemoval} />
+      ) : (
+        <p className="empty-group">暂无网站</p>
+      )}
+      {showEdit && <GroupEditDialog open onClose={() => setShowEdit(false)} group={group} onSave={editGroup} />}
+      {showAddSite && <SiteEditDialog open onClose={() => setShowAddSite(false)} site={null} groupId={group.id} />}
+      {removal && (
+        <ConfirmDialog title={removal === 'group' ? '删除分组' : '删除网站'} confirmText="确认删除"
+          failureText="删除未完成，请刷新确认状态后重试。" onCancel={() => setRemoval(null)} onConfirm={deleteItem}>
+          {removal === 'group'
+            ? `将删除「${group.name}」和该分组中的所有网站。此操作无法撤销。`
+            : `将从「${group.name}」中删除「${removal.title}」。此操作无法撤销。`}
+        </ConfirmDialog>
+      )}
+    </section>
   )
 }
